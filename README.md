@@ -1,4 +1,4 @@
-# STM32L073 SD card driver, FatFs logger and display demo
+# l073-sd-display-driver: STM32L073 SD card driver, FatFs and ST7789 display demo
 
 An SD card driver written from scratch for the **STM32L073RZ** (NUCLEO-L073RZ), talking to the
 card in SPI mode, with FatFs on top and a 240x240 ST7789 display. The card driver is the main part; the

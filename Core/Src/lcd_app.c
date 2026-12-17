@@ -184,8 +184,8 @@ void lcd_splash(void)
   vis_init();
   splash_start = HAL_GetTick();
   st7789_text(24, 30, "STM32L073", COLOR_CYAN, COLOR_BLACK, 3);
-  st7789_text(24, 62, "NUCLEO", COLOR_WHITE, COLOR_BLACK, 3);
-  st7789_text(24, 110, "ST7789 240x240", COLOR_GREY, COLOR_BLACK, 2);
+  st7789_text(24, 62, "SD-DISPLAY", COLOR_WHITE, COLOR_BLACK, 3);
+  st7789_text(24, 110, "DRIVER ST7789", COLOR_GREY, COLOR_BLACK, 2);
   st7789_text(24, 140, "HAZIRLANIYOR", COLOR_YELLOW, COLOR_BLACK, 2);
   st7789_fill_rect(8, 196, 224, 2, COLOR_GREY);
 }
