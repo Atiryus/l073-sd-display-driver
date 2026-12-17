@@ -14,6 +14,8 @@ display shows its status and runs a few animations. Written in C on STM32 HAL, t
   MCU has 20 KB RAM), pixels are streamed straight into the display
 - **Display pages** (button B1 switches): plasma, orbiting dots, star field, falling characters,
   a beating heart, notes read from `NOTLAR.TXT`, and a photo slideshow from `.BMP` files on the card
+- **Button controls** (B1): click = next page, double click = previous page, hold for 0.8 s = start or
+  leave a one-button runner game (jump over the blocks, stay on the ground under the yellow flying ones)
 - **Serial console** on the ST-Link virtual COM port (115200 baud): card info at boot, a speed test and
   a directory listing on request
 
@@ -56,7 +58,7 @@ be noticed; reads were verified at 4, 8 and 16 MHz.
 | Display SCL / SDA | PB13 / PB15 | SPI2, mode 3, 16 MHz |
 | Display RES / DC / BLK | PB1 / PB2 / PB0 | GPIO |
 | Serial console | PA2 / PA3 | USART2 (ST-Link VCP) |
-| Page button | PC13 (B1) | polled, 40 ms debounce |
+| Page button | PC13 (B1) | polled, 40 ms debounce, long press 0.8 s, double click 0.3 s |
 
 ## How the card is brought up
 
@@ -96,7 +98,8 @@ Core/Src/sd_app.c      card info, LOG.TXT, speed test, directory listing
 FATFS/Target/user_diskio.c   glue between FatFs and the driver
 Core/Src/st7789.c      display driver (SPI2), 5x7 font in font5x7.h
 Core/Src/visuals.c     plasma, orbit, stars, falling characters
-Core/Src/lcd_app.c     page handling and button
+Core/Src/lcd_app.c     page handling and button (click, double click, long press)
+Core/Src/game.c        the runner game
 Core/Src/media_app.c   notes and BMP photos from the card
 tools/make_bmp.py      picture converter
 l073-sd-logger.ioc     STM32CubeMX configuration

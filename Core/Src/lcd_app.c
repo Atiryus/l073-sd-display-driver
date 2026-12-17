@@ -5,12 +5,15 @@
 #include "sd_app.h"
 #include "media_app.h"
 #include "visuals.h"
+#include "game.h"
 #include "lcd_app.h"
 
 extern UART_HandleTypeDef huart2;
 
 #define SPLASH_MS    1800U
 #define DEBOUNCE_MS  40U
+#define LONG_MS      800U       /* hold B1 this long: game on / off */
+#define DOUBLE_MS    300U       /* two clicks within this time: previous page */
 
 static uint32_t splash_start;
 static uint8_t  page;
@@ -205,18 +208,50 @@ void lcd_start(void)
 
 void lcd_poll(void)
 {
-  static uint8_t was_pressed;
-  static uint32_t changed_ms;
+  static uint8_t was_pressed, consumed, click_pending, in_game, jump;
+  static uint32_t changed_ms, press_ms, click_ms, frame_ms;
+  uint32_t now = HAL_GetTick();
   uint8_t pressed = (HAL_GPIO_ReadPin(B1_GPIO_Port, B1_Pin) == GPIO_PIN_RESET);
   uint8_t key = 0;
 
-  if (pressed != was_pressed && HAL_GetTick() - changed_ms >= DEBOUNCE_MS) {
+  if (pressed != was_pressed && now - changed_ms >= DEBOUNCE_MS) {
     was_pressed = pressed;
-    changed_ms = HAL_GetTick();
+    changed_ms = now;
     if (pressed) {
-      show_page(page + 1U);
-      return;
+      press_ms = now;
+      consumed = 0;
+      jump = 1;
+      if (!in_game && click_pending) {               /* double click: previous page */
+        click_pending = 0;
+        consumed = 1;
+        show_page(page + PAGE_COUNT - 1U);
+        return;
+      }
+    } else if (!consumed && !in_game) {
+      click_pending = 1;                             /* wait: it may become a double click */
+      click_ms = now;
     }
+  }
+  if (pressed && !consumed && now - press_ms >= LONG_MS) {   /* long press: game on / off */
+    consumed = 1;
+    click_pending = 0;
+    in_game = !in_game;
+    jump = 0;
+    if (in_game) { game_start(); frame_ms = now; } else show_page(page);
+    return;
+  }
+  if (click_pending && now - click_ms >= DOUBLE_MS) {
+    click_pending = 0;
+    show_page(page + 1U);
+    return;
+  }
+  if (in_game) {
+    if (now - frame_ms >= GAME_FRAME_MS) {
+      frame_ms = now;
+      game_frame(jump);
+      jump = 0;
+    }
+    return;
   }
   if (HAL_UART_Receive(&huart2, &key, 1, 0) == HAL_OK) {
     if (key == 'n') { show_page(page + 1U); return; }
