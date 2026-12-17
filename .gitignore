@@ -1,0 +1,25 @@
+# STM32CubeIDE build output and workspace
+.metadata/
+**/Debug/
+**/Release/
+*.launch
+
+# Build artifacts
+*.elf
+*.bin
+*.hex
+*.map
+*.list
+*.o
+*.d
+*.su
+*.cyclo
+
+# Python
+__pycache__/
+*.pyc
+
+# OS / editor
+Thumbs.db
+.DS_Store
+.vscode/
