@@ -1,14 +1,29 @@
 #ifndef LCD_APP_H
 #define LCD_APP_H
 
+#include <stdint.h>
+
+typedef enum {
+  LCD_EV_PRESS,     /* B1 went down (the game jumps) */
+  LCD_EV_NEXT,      /* next page: single click or serial 'n' */
+  LCD_EV_PREV,      /* previous page: double click */
+  LCD_EV_GAME,      /* long press: game on / off */
+} lcd_event_t;
+
 /* Boot screen: call first, before the slow SD start-up */
 void lcd_splash(void);
 
 /* Waits out the minimum splash time, then shows page 1 */
 void lcd_start(void);
 
-/* Call from the main loop: B1 (or 'n' over the serial port) switches page,
- * 'b' runs the SD speed test (result on the serial port), 'd' writes DEMO.BMP, 'l' lists the files. */
-void lcd_poll(void);
+/* Display task: handles one event. */
+void lcd_event(lcd_event_t event);
+
+/* Display task: advances the animation or the game when it is due.
+ * Returns how many milliseconds to wait for an event before calling it again. */
+uint32_t lcd_step(void);
+
+/* 1 while the game is running (read by the input task) */
+uint8_t lcd_in_game(void);
 
 #endif

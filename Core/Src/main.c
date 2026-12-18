@@ -24,6 +24,7 @@
 /* USER CODE BEGIN Includes */
 #include "sd_app.h"
 #include "lcd_app.h"
+#include "rtos_app.h"
 
 /* USER CODE END Includes */
 
@@ -104,6 +105,7 @@ int main(void)
   lcd_splash();
   sd_app_run();
   lcd_start();
+  rtos_start();                 /* the tasks take over: this call does not return */
 
   /* USER CODE END 2 */
 
@@ -114,7 +116,6 @@ int main(void)
     /* USER CODE END WHILE */
 
     /* USER CODE BEGIN 3 */
-    lcd_poll();
   }
   /* USER CODE END 3 */
 }

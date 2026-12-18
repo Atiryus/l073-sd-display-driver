@@ -7,15 +7,14 @@
 #include "visuals.h"
 #include "game.h"
 #include "lcd_app.h"
-
-extern UART_HandleTypeDef huart2;
+#include "rtos_app.h"
 
 #define SPLASH_MS    1800U
-#define DEBOUNCE_MS  40U
-#define LONG_MS      800U       /* hold B1 this long: game on / off */
-#define DOUBLE_MS    300U       /* two clicks within this time: previous page */
 
 static uint32_t splash_start;
+static volatile uint8_t in_game;   /* also read by the input task */
+static uint8_t  jump;              /* B1 went down since the last game frame */
+static uint32_t frame_ms;          /* when the last game frame was drawn */
 static uint8_t  page;
 static uint32_t page_tick;     /* when the current page last changed */
 static uint8_t  beat;
@@ -93,9 +92,13 @@ static void fold_turkish(char *text)
 static void notes_enter(void)
 {
   char note[120], row[24];
-  uint16_t count = media_read_note(note_index, note, sizeof note);
   uint16_t y = 50;
   const char *p = note;
+  uint16_t count;
+
+  rtos_sd_lock();
+  count = media_read_note(note_index, note, sizeof note);
+  rtos_sd_unlock();
 
   clear();
   st7789_text(8, 10, "NOTLAR", COLOR_PINK, COLOR_BLACK, 2);
@@ -133,7 +136,11 @@ static void notes_step(void)
 static void photo_enter(void)
 {
   char text[16];
-  int result = media_show_bmp(photo_index, &photo_count);
+  int result;
+
+  rtos_sd_lock();
+  result = media_show_bmp(photo_index, &photo_count);
+  rtos_sd_unlock();
 
   if (result == 0) return;                  /* the picture covers the whole screen */
   clear();
@@ -206,61 +213,51 @@ void lcd_start(void)
   show_page(0);
 }
 
-void lcd_poll(void)
+uint8_t lcd_in_game(void)
 {
-  static uint8_t was_pressed, consumed, click_pending, in_game, jump;
-  static uint32_t changed_ms, press_ms, click_ms, frame_ms;
-  uint32_t now = HAL_GetTick();
-  uint8_t pressed = (HAL_GPIO_ReadPin(B1_GPIO_Port, B1_Pin) == GPIO_PIN_RESET);
-  uint8_t key = 0;
+  return in_game;
+}
 
-  if (pressed != was_pressed && now - changed_ms >= DEBOUNCE_MS) {
-    was_pressed = pressed;
-    changed_ms = now;
-    if (pressed) {
-      press_ms = now;
-      consumed = 0;
-      jump = 1;
-      if (!in_game && click_pending) {               /* double click: previous page */
-        click_pending = 0;
-        consumed = 1;
-        show_page(page + PAGE_COUNT - 1U);
-        return;
-      }
-    } else if (!consumed && !in_game) {
-      click_pending = 1;                             /* wait: it may become a double click */
-      click_ms = now;
-    }
-  }
-  if (pressed && !consumed && now - press_ms >= LONG_MS) {   /* long press: game on / off */
-    consumed = 1;
-    click_pending = 0;
+void lcd_event(lcd_event_t event)
+{
+  switch (event) {
+  case LCD_EV_PRESS:
+    jump = 1;
+    break;
+  case LCD_EV_NEXT:
+    if (!in_game) show_page(page + 1U);
+    break;
+  case LCD_EV_PREV:
+    if (!in_game) show_page(page + PAGE_COUNT - 1U);
+    break;
+  case LCD_EV_GAME:                       /* long press: game on / off */
     in_game = !in_game;
     jump = 0;
-    if (in_game) { game_start(); frame_ms = now; } else show_page(page);
-    return;
+    if (in_game) { game_start(); frame_ms = HAL_GetTick(); } else show_page(page);
+    break;
   }
-  if (click_pending && now - click_ms >= DOUBLE_MS) {
-    click_pending = 0;
-    show_page(page + 1U);
-    return;
-  }
+}
+
+/* Milliseconds until `period` has passed since `since`, at least 1 so other tasks get to run. */
+static uint32_t remaining(uint32_t since, uint32_t period)
+{
+  uint32_t elapsed = HAL_GetTick() - since;
+  return elapsed >= period ? 1U : period - elapsed;
+}
+
+uint32_t lcd_step(void)
+{
   if (in_game) {
-    if (now - frame_ms >= GAME_FRAME_MS) {
-      frame_ms = now;
+    if (HAL_GetTick() - frame_ms >= GAME_FRAME_MS) {
+      frame_ms = HAL_GetTick();
       game_frame(jump);
       jump = 0;
     }
-    return;
-  }
-  if (HAL_UART_Receive(&huart2, &key, 1, 0) == HAL_OK) {
-    if (key == 'n') { show_page(page + 1U); return; }
-    if (key == 'b') { sd_bench_t r; sd_app_benchmark(&r); }       /* result goes to the serial port */
-    if (key == 'd') media_make_demo_bmp();
-    if (key == 'l') sd_app_print_files();
+    return remaining(frame_ms, GAME_FRAME_MS);
   }
   if (HAL_GetTick() - page_tick >= pages[page].period_ms) {
     pages[page].step();
     page_tick = HAL_GetTick();
   }
+  return remaining(page_tick, pages[page].period_ms);
 }
