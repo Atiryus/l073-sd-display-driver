@@ -27,12 +27,54 @@ extern SPI_HandleTypeDef hspi1;
 static sd_type_t type = SD_TYPE_NONE;
 static uint32_t  sectors;
 
-/* Exchanges len bytes on SPI1 by polling the registers (much faster than the HAL calls).
+#define DMA_MIN_LEN  64U    /* shorter transfers are not worth the set-up */
+
+/* SPI1 on DMA1: channel 2 = RX, channel 3 = TX (request 1 on both). Always runs both
+ * directions: a missing buffer becomes a single dummy byte that is not incremented. */
+static int spi_dma_exchange(const uint8_t *tx, uint8_t *rx, uint16_t len)
+{
+  static const uint8_t ones = 0xFF;
+  static uint8_t sink;
+  static uint8_t ready;
+  SPI_TypeDef *spi = hspi1.Instance;
+  uint32_t guard = 2000000U;
+
+  if (!ready) {
+    __HAL_RCC_DMA1_CLK_ENABLE();
+    MODIFY_REG(DMA1_CSELR->CSELR, DMA_CSELR_C2S | DMA_CSELR_C3S, (1U << DMA_CSELR_C2S_Pos) | (1U << DMA_CSELR_C3S_Pos));
+    ready = 1;
+  }
+
+  DMA1_Channel2->CCR = 0;
+  DMA1_Channel3->CCR = 0;
+  DMA1->IFCR = DMA_IFCR_CGIF2 | DMA_IFCR_CGIF3;
+  DMA1_Channel2->CPAR = (uint32_t)&spi->DR;
+  DMA1_Channel2->CMAR = (uint32_t)(rx ? rx : &sink);
+  DMA1_Channel2->CNDTR = len;
+  DMA1_Channel3->CPAR = (uint32_t)&spi->DR;
+  DMA1_Channel3->CMAR = (uint32_t)(tx ? tx : &ones);
+  DMA1_Channel3->CNDTR = len;
+  DMA1_Channel2->CCR = DMA_CCR_PL_1 | (rx ? DMA_CCR_MINC : 0U) | DMA_CCR_EN;
+  DMA1_Channel3->CCR = DMA_CCR_PL_1 | DMA_CCR_DIR | (tx ? DMA_CCR_MINC : 0U) | DMA_CCR_EN;
+
+  SET_BIT(spi->CR2, SPI_CR2_RXDMAEN | SPI_CR2_TXDMAEN);
+  while (!(DMA1->ISR & DMA_ISR_TCIF2)) if (--guard == 0) break;
+  CLEAR_BIT(spi->CR2, SPI_CR2_RXDMAEN | SPI_CR2_TXDMAEN);
+  while (spi->SR & SPI_SR_BSY) {}
+  DMA1_Channel2->CCR = 0;
+  DMA1_Channel3->CCR = 0;
+  return guard ? 0 : -1;
+}
+
+/* Exchanges len bytes on SPI1 by polling the registers (much faster than the HAL calls),
+ * or by DMA for whole blocks.
  * tx == NULL sends 0xFF, rx == NULL drops the received bytes. Returns 0, or -1 on timeout. */
 __attribute__((optimize("O2"))) static int spi_exchange(const uint8_t *tx, uint8_t *rx, uint16_t len)
 {
   SPI_TypeDef *spi = hspi1.Instance;
   __IO uint8_t *dr = (__IO uint8_t *)&spi->DR;
+
+  if (len >= DMA_MIN_LEN) return spi_dma_exchange(tx, rx, len);
 
   for (uint16_t i = 0; i < len; i++) {
     uint32_t guard = 100000U;

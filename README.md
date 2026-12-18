@@ -26,12 +26,12 @@ display shows its status and runs a few animations. Written in C on STM32 HAL, t
 Measured on the board with a 1 GB SDSC card (FAT16): a 256 KB file written and read back through FatFs,
 every byte verified. Build configuration: Debug (`-O0`), only the SPI transfer loop is compiled with `-O2`.
 
-| | First version (CMD17/CMD24, HAL) | Multi-block, HAL | Multi-block, register loop |
-| --- | --- | --- | --- |
-| Write, 4 MHz | 90 KB/s | 208 KB/s | 175-210 KB/s |
-| Read, 4 MHz | 83 KB/s | 90 KB/s | 232 KB/s |
-| Read, 8 MHz | 116 KB/s | 129 KB/s | 294 KB/s |
-| Read, 16 MHz | 116 KB/s | 130 KB/s | 340 KB/s |
+| | First version (CMD17/CMD24, HAL) | Multi-block, HAL | Multi-block, register loop | Multi-block, DMA |
+| --- | --- | --- | --- | --- |
+| Write, 4 MHz | 90 KB/s | 208 KB/s | 175-210 KB/s | 266 KB/s |
+| Read, 4 MHz | 83 KB/s | 90 KB/s | 232 KB/s | 439 KB/s |
+| Read, 8 MHz | 116 KB/s | 129 KB/s | 294 KB/s | 805 KB/s |
+| Read, 16 MHz | 116 KB/s | 130 KB/s | 340 KB/s | 1398 KB/s |
 
 What the measurements showed:
 
@@ -40,7 +40,7 @@ What the measurements showed:
 - Multiple-block commands (CMD18 / CMD25 with ACMD23 pre-erase) roughly doubled the write speed.
 - The register loop removed the per-byte overhead and made reads 2.9 times faster than the first version.
 - Write speed varies by about 20 % between runs, depending on where the card places the file.
-- The raw SPI limit at 16 MHz is 2 MB/s; the rest is command latency and FatFs overhead. DMA is the next step.
+- DMA for the 512-byte blocks (SPI1 on DMA1 channels 2 and 3) made 16 MHz reads 4.1 times faster than the register loop, close to the 2 MB/s raw SPI limit. Writes gained only 25 %: they are limited by the card's programming time. The CPU still waits for each block; releasing it during the transfer is the next step.
 
 Writes were only tested at 4 MHz. In SPI mode the CRC is off, so a corrupted write at a higher clock would not
 be noticed; reads were verified at 4, 8 and 16 MHz.
@@ -142,7 +142,7 @@ Open the project in STM32CubeIDE (written with 2.3.0), build the Debug configura
 
 - Only tested with an SDSC card (1 GB, FAT16). The SDHC/SDXC path is written but has not run on a real SDHC card.
 - exFAT (the usual format of cards above 32 GB) is not supported; use FAT32.
-- No card-detect pin handling, no long file names, SPI transfers are polled (no DMA yet).
+- No card-detect pin handling, no long file names, blocks go by DMA, but the CPU waits for each transfer to finish.
 - The date of files is not set (no RTC time source).
 - FreeRTOS was added by hand: `l073-sd-logger.ioc` does not know about it. Regenerating code from CubeMX would
   bring back the empty `SVC_Handler` / `PendSV_Handler` in `stm32l0xx_it.c`; delete them again.
