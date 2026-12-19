@@ -2,6 +2,9 @@
 #include <string.h>
 #include "main.h"
 #include "sd_spi.h"
+#include "FreeRTOS.h"
+#include "task.h"
+#include "semphr.h"
 
 extern SPI_HandleTypeDef hspi1;
 
@@ -35,17 +38,44 @@ void sd_set_dma(uint8_t on)
   dma_enabled = on;
 }
 
+static SemaphoreHandle_t dma_done;          /* given by the DMA interrupt when a block has arrived */
+static volatile uint8_t dma_waiting;
+
+/* Called from DMA1_Channel2_3_IRQHandler (it lives in audio.c, which shares channel 2).
+ * Returns 0 if the interrupt is not ours, 1 if it was, 2 if it was and a task must run now. */
+int sd_spi_dma_isr(void)
+{
+  BaseType_t woken = pdFALSE;
+
+  if (!dma_waiting) return 0;
+  DMA1->IFCR = DMA_IFCR_CTCIF2;
+  DMA1_Channel2->CCR &= ~DMA_CCR_TCIE;
+  dma_waiting = 0;
+  xSemaphoreGiveFromISR(dma_done, &woken);
+  return woken ? 2 : 1;
+}
+
 /* SPI1 on DMA1: channel 2 = RX, channel 3 = TX (request 1 on both). Always runs both
- * directions: a missing buffer becomes a single dummy byte that is not incremented. */
+ * directions: a missing buffer becomes a single dummy byte that is not incremented.
+ * Once the scheduler runs, the task sleeps until the DMA interrupt (other tasks get the CPU
+ * meanwhile); before that, e.g. in sd_init(), it polls the flag. */
 static int spi_dma_exchange(const uint8_t *tx, uint8_t *rx, uint16_t len)
 {
   static const uint8_t ones = 0xFF;
   static uint8_t sink;
   SPI_TypeDef *spi = hspi1.Instance;
   uint32_t guard = 2000000U;
+  uint8_t sleep = (xTaskGetSchedulerState() == taskSCHEDULER_RUNNING);
 
   __HAL_RCC_DMA1_CLK_ENABLE();
   MODIFY_REG(DMA1_CSELR->CSELR, DMA_CSELR_C2S | DMA_CSELR_C3S, (1U << DMA_CSELR_C2S_Pos) | (1U << DMA_CSELR_C3S_Pos));   /* every time: the audio takes channel 2 */
+  if (sleep && !dma_done) {
+    dma_done = xSemaphoreCreateBinary();
+    HAL_NVIC_SetPriority(DMA1_Channel2_3_IRQn, 1, 0);
+    HAL_NVIC_EnableIRQ(DMA1_Channel2_3_IRQn);
+  }
+  if (!dma_done) sleep = 0;
+  if (sleep) xSemaphoreTake(dma_done, 0);                    /* forget an old, unused signal */
 
   DMA1_Channel2->CCR = 0;
   DMA1_Channel3->CCR = 0;
@@ -56,18 +86,23 @@ static int spi_dma_exchange(const uint8_t *tx, uint8_t *rx, uint16_t len)
   DMA1_Channel3->CPAR = (uint32_t)&spi->DR;
   DMA1_Channel3->CMAR = (uint32_t)(tx ? tx : &ones);
   DMA1_Channel3->CNDTR = len;
-  DMA1_Channel2->CCR = DMA_CCR_PL_1 | (rx ? DMA_CCR_MINC : 0U) | DMA_CCR_EN;
+  dma_waiting = sleep;
+  DMA1_Channel2->CCR = DMA_CCR_PL_1 | (rx ? DMA_CCR_MINC : 0U) | (sleep ? DMA_CCR_TCIE : 0U) | DMA_CCR_EN;
   DMA1_Channel3->CCR = DMA_CCR_PL_1 | DMA_CCR_DIR | (tx ? DMA_CCR_MINC : 0U) | DMA_CCR_EN;
 
   SET_BIT(spi->CR2, SPI_CR2_RXDMAEN | SPI_CR2_TXDMAEN);
-  while (!(DMA1->ISR & DMA_ISR_TCIF2)) if (--guard == 0) break;
+  if (sleep) {
+    if (xSemaphoreTake(dma_done, pdMS_TO_TICKS(50)) != pdTRUE) guard = 0;
+    dma_waiting = 0;
+  } else {
+    while (!(DMA1->ISR & DMA_ISR_TCIF2)) if (--guard == 0) break;
+  }
   CLEAR_BIT(spi->CR2, SPI_CR2_RXDMAEN | SPI_CR2_TXDMAEN);
   while (spi->SR & SPI_SR_BSY) {}
   DMA1_Channel2->CCR = 0;
   DMA1_Channel3->CCR = 0;
   return guard ? 0 : -1;
 }
-
 /* Exchanges len bytes on SPI1 by polling the registers (much faster than the HAL calls),
  * or by DMA for whole blocks.
  * tx == NULL sends 0xFF, rx == NULL drops the received bytes. Returns 0, or -1 on timeout. */

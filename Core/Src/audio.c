@@ -53,7 +53,12 @@ void DMA1_Channel2_3_IRQHandler(void)
 {
   uint32_t isr = DMA1->ISR, bits_set = 0;
   BaseType_t woken = pdFALSE;
+  int sd = sd_spi_dma_isr();                 /* channel 2 also carries the SD card's SPI receive */
 
+  if (sd) {
+    portYIELD_FROM_ISR(sd == 2);
+    return;
+  }
   if (isr & DMA_ISR_HTIF2) { DMA1->IFCR = DMA_IFCR_CHTIF2; bits_set |= NB_HALF0; }   /* first half played: refill it */
   if (isr & DMA_ISR_TCIF2) { DMA1->IFCR = DMA_IFCR_CTCIF2; bits_set |= NB_HALF1; }
   if (bits_set) xTaskNotifyFromISR(audio_handle, bits_set, eSetBits, &woken);

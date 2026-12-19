@@ -15,7 +15,8 @@ typedef enum {
 /* All functions returning int: 0 = OK, -1 = error */
 int       sd_init(void);
 void      sd_set_clock(uint32_t prescaler);   /* SPI_BAUDRATEPRESCALER_x */
-void      sd_set_dma(uint8_t on);             /* 0 frees DMA1 channel 2 for the audio; blocks then go by polling. Call with the SD mutex held. */
+int       sd_spi_dma_isr(void);               /* from the DMA1 channel 2/3 interrupt: 0 not ours, 1 handled, 2 handled and a task must run */
+void      sd_set_dma(uint8_t on);            /* 0 frees DMA1 channel 2 for the audio; blocks then go by polling. Call with the SD mutex held. */
 sd_type_t sd_type(void);
 uint32_t  sd_sector_count(void);
 int       sd_read_cid(uint8_t cid[16]);

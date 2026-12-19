@@ -43,7 +43,7 @@ What the measurements showed:
 - Multiple-block commands (CMD18 / CMD25 with ACMD23 pre-erase) roughly doubled the write speed.
 - The register loop removed the per-byte overhead and made reads 2.9 times faster than the first version.
 - Write speed varies by about 20 % between runs, depending on where the card places the file.
-- DMA for the 512-byte blocks (SPI1 on DMA1 channels 2 and 3) made 16 MHz reads 4.1 times faster than the register loop, close to the 2 MB/s raw SPI limit. Writes gained only 25 %: they are limited by the card's programming time. The CPU still waits for each block; releasing it during the transfer is the next step.
+- DMA for the 512-byte blocks (SPI1 on DMA1 channels 2 and 3) made 16 MHz reads 4.1 times faster than the register loop, close to the 2 MB/s raw SPI limit. Writes gained only 25 %: they are limited by the card's programming time. Since then the task sleeps on a semaphore while a block comes in and the DMA interrupt wakes it, so the display keeps drawing during a transfer: with the orbit page the display ran at 68 % of its idle rate during the benchmark, against 22 % with polling. The price is some interrupt overhead (16 MHz reads 1261 -> 1071 KB/s).
 
 Writes were only tested at 4 MHz. In SPI mode the CRC is off, so a corrupted write at a higher clock would not
 be noticed; reads were verified at 4, 8 and 16 MHz.
@@ -88,7 +88,7 @@ information and the `LOG.TXT` size. Single-character commands:
 | `b` | run the SD speed test |
 | `l` | list the files in the card root |
 | `d` | write `DEMO.BMP`, a test picture |
-| `s` | free heap, the unused stack of each task and the DAC output value |
+| `s` | free heap, the unused stack of each task and the DAC output value, late audio refills, display steps drawn |
 | `p` | play the next `.WAV` file in the card root |
 | `x` | stop playing |
 | `+` / `-` | volume up / down by 2 points (starts at 4 %; with a TPA3110 board even 10 % is loud) |
@@ -113,7 +113,7 @@ into FreeRTOS tasks. `main()` still brings up the hardware and the boot screen, 
 - **Priorities**: `serial` runs above `display` on purpose, so the speed test is not slowed down by the
   animation (the numbers in [Speed](#speed) stay the same). The display freezes while the test runs, as before.
 - **Tick**: one SysTick at 1 kHz serves both the HAL tick and the kernel (`SysTick_Handler` calls both).
-- **Memory** (20 KB RAM): a 4.75 KB `heap_4` heap holds the task stacks, queues and mutex; about 280 bytes are left.
+- **Memory** (20 KB RAM): a 4.75 KB `heap_4` heap holds the task stacks, queues and mutex; about 190 bytes are left.
   A stack overflow check is on; `s` shows how much of each stack was never used.
 
 ## Audio
@@ -170,7 +170,7 @@ Open the project in STM32CubeIDE (written with 2.3.0), build the Debug configura
 - Only tested with an SDSC card (1 GB, FAT16). The SDHC/SDXC path is written but has not run on a real SDHC card.
 - exFAT (the usual format of cards above 32 GB) is not supported; use FAT32.
 - Reads at 16 MHz depend on the jumper wires: they ran at 1213-1398 KB/s, then failed (bad bytes, on the same code) until a wire was reseated. 8 MHz (about 770-805 KB/s) never failed.
-- No card-detect pin handling, no long file names, blocks go by DMA, but the CPU waits for each transfer to finish.
+- No card-detect pin handling, no long file names, blocks go by DMA and the task sleeps meanwhile. Before the scheduler starts (card initialisation) and while a file plays, transfers are polled.
 - The date of files is not set (no RTC time source).
 - FreeRTOS was added by hand: `l073-sd-logger.ioc` does not know about it. Regenerating code from CubeMX would
   bring back the empty `SVC_Handler` / `PendSV_Handler` in `stm32l0xx_it.c`; delete them again.

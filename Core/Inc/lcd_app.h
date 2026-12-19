@@ -23,6 +23,9 @@ void lcd_event(lcd_event_t event);
  * Returns how many milliseconds to wait for an event before calling it again. */
 uint32_t lcd_step(void);
 
+/* Animation steps drawn since boot: how much CPU time the display got (printed by the 's' command) */
+extern volatile uint32_t lcd_steps;
+
 /* 1 while the game is running (read by the input task) */
 uint8_t lcd_in_game(void);
 

@@ -11,6 +11,8 @@
 
 #define SPLASH_MS    1800U
 
+volatile uint32_t lcd_steps;       /* animation steps drawn since boot */
+
 static uint32_t splash_start;
 static volatile uint8_t in_game;   /* also read by the input task */
 static uint8_t  jump;              /* B1 went down since the last game frame */
@@ -258,6 +260,7 @@ uint32_t lcd_step(void)
   if (HAL_GetTick() - page_tick >= pages[page].period_ms) {
     pages[page].step();
     page_tick = HAL_GetTick();
+    lcd_steps++;
   }
   return remaining(page_tick, pages[page].period_ms);
 }

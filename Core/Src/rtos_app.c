@@ -137,6 +137,7 @@ static void print_stats(void)
     print("  %-8s stack never used: %u words\r\n", tasks[i].name, (unsigned)uxTaskGetStackHighWaterMark(*tasks[i].handle));
   }
   print("DAC output now: %u (2048 = silence), late refills: %lu\r\n", (unsigned)audio_dac_value(), (unsigned long)audio_underruns);
+  print("Display steps drawn: %lu\r\n", (unsigned long)lcd_steps);
 }
 
 /* Serial commands: n next page, b SD benchmark, d write DEMO.BMP, l list files, s task statistics. */
