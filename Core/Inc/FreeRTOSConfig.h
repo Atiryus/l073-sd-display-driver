@@ -17,7 +17,7 @@ extern uint32_t SystemCoreClock;
 #define configTICK_RATE_HZ                      1000U
 #define configMAX_PRIORITIES                    4
 #define configMINIMAL_STACK_SIZE                ((uint16_t)48)      /* words */
-#define configTOTAL_HEAP_SIZE                   ((size_t)4096)
+#define configTOTAL_HEAP_SIZE                   ((size_t)4864)
 #define configMAX_TASK_NAME_LEN                 8
 #define configUSE_16_BIT_TICKS                  0
 #define configIDLE_SHOULD_YIELD                 1

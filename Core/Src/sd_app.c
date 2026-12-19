@@ -98,8 +98,8 @@ void sd_app_run(void)
 }
 
 #define BENCH_FILE   "BENCH.BIN"
-#define BENCH_CHUNK  4096U
-#define BENCH_CHUNKS 64U                       /* 256 KB */
+#define BENCH_CHUNK  2048U
+#define BENCH_CHUNKS 128U                      /* 256 KB */
 #define BENCH_KB     (BENCH_CHUNK * BENCH_CHUNKS / 1024U)
 
 static uint8_t bench_buf[BENCH_CHUNK];

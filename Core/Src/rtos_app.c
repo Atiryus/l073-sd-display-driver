@@ -9,6 +9,7 @@
 #include "sd_app.h"
 #include "media_app.h"
 #include "lcd_app.h"
+#include "audio.h"
 #include "rtos_app.h"
 
 extern UART_HandleTypeDef huart2;
@@ -128,18 +129,20 @@ static void print_stats(void)
     { "input",   &input_handle },
     { "serial",  &serial_handle },
     { "display", &display_handle },
+    { "audio",   &audio_handle },
   };
 
   print("Free heap %u bytes (lowest %u)\r\n", (unsigned)xPortGetFreeHeapSize(), (unsigned)xPortGetMinimumEverFreeHeapSize());
   for (uint8_t i = 0; i < sizeof tasks / sizeof tasks[0]; i++) {
     print("  %-8s stack never used: %u words\r\n", tasks[i].name, (unsigned)uxTaskGetStackHighWaterMark(*tasks[i].handle));
   }
+  print("DAC output now: %u (2048 = silence)\r\n", (unsigned)audio_dac_value());
 }
 
 /* Serial commands: n next page, b SD benchmark, d write DEMO.BMP, l list files, s task statistics. */
 static void serial_task(void *arg)
 {
-  uint8_t key;
+  uint8_t key, wav_index = 0;
 
   (void)arg;
   for (;;) {
@@ -161,6 +164,12 @@ static void serial_task(void *arg)
       rtos_sd_unlock();
     } else if (key == 's') {
       print_stats();
+    } else if (key == 'p') {
+      audio_play(wav_index++);                /* next WAV file in the card root */
+    } else if (key == 'x') {
+      audio_stop();
+    } else if (key == '+' || key == '-') {
+      print("Volume %u %%\r\n", audio_volume_step(key == '+' ? 10 : -10));
     }
   }
 }
@@ -179,6 +188,7 @@ void rtos_start(void)
     Error_Handler();
   }
 
+  audio_start();
   HAL_NVIC_SetPriority(USART2_IRQn, 2, 0);
   HAL_NVIC_EnableIRQ(USART2_IRQn);
   HAL_UART_Receive_IT(&huart2, &rx_byte, 1);

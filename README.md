@@ -18,7 +18,8 @@ display shows its status and runs a few animations. Written in C on STM32 HAL, t
   leave a one-button runner game (jump over the blocks, stay on the ground under the yellow flying ones)
 - **Serial console** on the ST-Link virtual COM port (115200 baud): card info at boot, a speed test and
   a directory listing on request
-- **FreeRTOS** (V10.2.0): three tasks, a queue from the serial interrupt and a mutex on the card
+- **WAV playback** through the DAC (PA4): PCM 8 or 16 bit, mono or stereo, read from the card (see [Audio](#audio))
+- **FreeRTOS** (V10.2.0): four tasks, a queue from the serial interrupt and a mutex on the card
   (see [RTOS structure](#rtos-structure))
 
 ## Speed
@@ -60,6 +61,7 @@ be noticed; reads were verified at 4, 8 and 16 MHz.
 | Display SCL / SDA | PB13 / PB15 | SPI2, mode 3, 16 MHz |
 | Display RES / DC / BLK | PB1 / PB2 / PB0 | GPIO |
 | Serial console | PA2 / PA3 | USART2 (ST-Link VCP) |
+| Audio out | PA4 (A2) | DAC channel 1, to an amplifier input through a 1-10 uF capacitor |
 | Page button | PC13 (B1) | polled every 5 ms by the input task, 40 ms debounce, long press 0.8 s, double click 0.3 s |
 
 ## How the card is brought up
@@ -84,7 +86,10 @@ information and the `LOG.TXT` size. Single-character commands:
 | `b` | run the SD speed test |
 | `l` | list the files in the card root |
 | `d` | write `DEMO.BMP`, a test picture |
-| `s` | free heap and the unused stack of each task |
+| `s` | free heap, the unused stack of each task and the DAC output value |
+| `p` | play the next `.WAV` file in the card root |
+| `x` | stop playing |
+| `+` / `-` | volume up / down by 10 % (starts at 30 %) |
 
 ## RTOS structure
 
@@ -95,6 +100,7 @@ into FreeRTOS tasks. `main()` still brings up the hardware and the boot screen, 
 | --- | --- | --- |
 | `input` | 3 | reads B1 every 5 ms; turns clicks, double clicks and long presses into events |
 | `serial` | 2 | runs the serial commands; waits on a queue filled by the USART2 interrupt |
+| `audio` | 3 | refills the sound buffer from the card while a file plays; sleeps otherwise |
 | `display` | 1 | waits for an event or for the next animation step, draws pages and the game |
 
 - **Queues**: `input` and `serial` send events to `display`; the USART2 receive interrupt sends bytes to `serial`
@@ -105,8 +111,21 @@ into FreeRTOS tasks. `main()` still brings up the hardware and the boot screen, 
 - **Priorities**: `serial` runs above `display` on purpose, so the speed test is not slowed down by the
   animation (the numbers in [Speed](#speed) stay the same). The display freezes while the test runs, as before.
 - **Tick**: one SysTick at 1 kHz serves both the HAL tick and the kernel (`SysTick_Handler` calls both).
-- **Memory** (20 KB RAM): a 4 KB `heap_4` heap holds the task stacks, queues and mutex; about 600 bytes are left.
+- **Memory** (20 KB RAM): a 4.75 KB `heap_4` heap holds the task stacks, queues and mutex; about 280 bytes are left.
   A stack overflow check is on; `s` shows how much of each stack was never used.
+
+## Audio
+
+TIM6 sets the sample rate (the file's own rate), DMA moves a 2 x 256 sample double buffer into the DAC and the
+`audio` task converts the next part of the file while the other half plays. Stereo is mixed to mono, 8 bit unsigned
+and 16 bit signed samples become 12 bit. Checked on the card's four files (48 kHz 8 bit stereo, 32 kHz 8 bit stereo,
+44.1 kHz 16 bit mono): the DAC output follows the samples. The sound itself has not been listened to yet.
+
+- The DAC request is only wired to DMA1 channel 2, which the SD driver uses for SPI1 receive. While a file plays the
+  driver falls back to polled transfers (about 230 KB/s, the sound needs at most 96 KB/s) and returns to DMA afterwards.
+- The SD card is busy for a moment when a photo is drawn; the sound can drop out then.
+- Wiring for an amplifier: PA4 to a capacitor (1-10 uF, plus side to PA4) to the amplifier input, ground to ground.
+  A class D board such as the XH-A232 (TPA3110, 8-26 V) needs its own supply, not the Nucleo's.
 
 ## Photos and notes
 
@@ -126,6 +145,7 @@ Core/Src/visuals.c     plasma, orbit, stars, falling characters
 Core/Src/rtos_app.c    tasks (input, serial, display), queues, SD mutex
 Core/Inc/FreeRTOSConfig.h    kernel configuration
 Middlewares/Third_Party/FreeRTOS   kernel sources (V10.2.0, Cortex-M0 port, heap_4)
+Core/Src/audio.c       WAV playback: DAC, TIM6, DMA, audio task
 Core/Src/lcd_app.c     page handling: events in, animation steps out
 Core/Src/game.c        the runner game
 Core/Src/media_app.c   notes and BMP photos from the card
@@ -142,6 +162,7 @@ Open the project in STM32CubeIDE (written with 2.3.0), build the Debug configura
 
 - Only tested with an SDSC card (1 GB, FAT16). The SDHC/SDXC path is written but has not run on a real SDHC card.
 - exFAT (the usual format of cards above 32 GB) is not supported; use FAT32.
+- Reads at 16 MHz are marginal with jumper wires: the 1398 KB/s figure above was measured once, later runs on the same code failed (bad bytes), while 8 MHz (805 KB/s) is stable. Use 8 MHz.
 - No card-detect pin handling, no long file names, blocks go by DMA, but the CPU waits for each transfer to finish.
 - The date of files is not set (no RTC time source).
 - FreeRTOS was added by hand: `l073-sd-logger.ioc` does not know about it. Regenerating code from CubeMX would

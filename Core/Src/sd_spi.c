@@ -25,9 +25,15 @@ extern SPI_HandleTypeDef hspi1;
 #define TOKEN_STOP_TRAN   0xFDU   /* end of a multiple block write */
 
 static sd_type_t type = SD_TYPE_NONE;
+static volatile uint8_t dma_enabled = 1;
 static uint32_t  sectors;
 
 #define DMA_MIN_LEN  64U    /* shorter transfers are not worth the set-up */
+
+void sd_set_dma(uint8_t on)
+{
+  dma_enabled = on;
+}
 
 /* SPI1 on DMA1: channel 2 = RX, channel 3 = TX (request 1 on both). Always runs both
  * directions: a missing buffer becomes a single dummy byte that is not incremented. */
@@ -35,15 +41,11 @@ static int spi_dma_exchange(const uint8_t *tx, uint8_t *rx, uint16_t len)
 {
   static const uint8_t ones = 0xFF;
   static uint8_t sink;
-  static uint8_t ready;
   SPI_TypeDef *spi = hspi1.Instance;
   uint32_t guard = 2000000U;
 
-  if (!ready) {
-    __HAL_RCC_DMA1_CLK_ENABLE();
-    MODIFY_REG(DMA1_CSELR->CSELR, DMA_CSELR_C2S | DMA_CSELR_C3S, (1U << DMA_CSELR_C2S_Pos) | (1U << DMA_CSELR_C3S_Pos));
-    ready = 1;
-  }
+  __HAL_RCC_DMA1_CLK_ENABLE();
+  MODIFY_REG(DMA1_CSELR->CSELR, DMA_CSELR_C2S | DMA_CSELR_C3S, (1U << DMA_CSELR_C2S_Pos) | (1U << DMA_CSELR_C3S_Pos));   /* every time: the audio takes channel 2 */
 
   DMA1_Channel2->CCR = 0;
   DMA1_Channel3->CCR = 0;
@@ -74,7 +76,7 @@ __attribute__((optimize("O2"))) static int spi_exchange(const uint8_t *tx, uint8
   SPI_TypeDef *spi = hspi1.Instance;
   __IO uint8_t *dr = (__IO uint8_t *)&spi->DR;
 
-  if (len >= DMA_MIN_LEN) return spi_dma_exchange(tx, rx, len);
+  if (dma_enabled && len >= DMA_MIN_LEN) return spi_dma_exchange(tx, rx, len);
 
   for (uint16_t i = 0; i < len; i++) {
     uint32_t guard = 100000U;
