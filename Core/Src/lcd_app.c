@@ -224,6 +224,7 @@ static uint16_t perf_worst;
 static uint32_t perf_overlay_ms;             /* what the fps text itself costs once a second: not counted as a game frame */
 static uint8_t  perf_skip;
 static uint32_t perf_fps_shown, perf_low_shown;
+static uint16_t perf_run;
 #define PERF_X 8U
 #define PERF_Y 210U
 
@@ -232,8 +233,7 @@ static void perf_reset(void)
   memset(perf_hist, 0, sizeof perf_hist);
   perf_frames = perf_span = perf_last = perf_work_sum = perf_work_max = perf_worst = 0;
   perf_skip = 0;
-  perf_fps_shown = perf_low_shown = 0xFFFFU;
-  st7789_text(PERF_X, PERF_Y, "FPS     1% LOW", COLOR_GREY, COLOR_BLACK, 2);
+  perf_run = 0xFFFFU;                                   /* forces the labels to be drawn */
   perf_shown = HAL_GetTick();
 }
 
@@ -278,6 +278,12 @@ static void perf_record(uint32_t start, uint32_t work)
   perf_work_sum += work;
   if (work > perf_work_max) perf_work_max = work;
 
+  if (perf_run != game_runs()) {                        /* new round: game_start() cleared the screen, draw the labels again */
+    perf_run = game_runs();
+    perf_fps_shown = perf_low_shown = 0xFFFFU;
+    st7789_text(PERF_X, PERF_Y, "FPS     1% LOW", COLOR_GREY, COLOR_BLACK, 2);
+    perf_shown = 0;                                     /* numbers right away */
+  }
   if (HAL_GetTick() - perf_shown >= 1000U) {            /* once a second; only a number that changed is redrawn */
     uint32_t fps, low, worst, wavg, wmax;
     char text[4];

@@ -17,6 +17,7 @@ static int16_t speed;
 static uint16_t score, best;
 static uint8_t over, hint;
 static uint32_t crash_ms, seed;
+static uint16_t runs;           /* how often game_start() cleared the screen */
 
 static uint16_t random16(void)
 {
@@ -53,8 +54,14 @@ static void place(obstacle_t *o, int16_t after_x)
   o->x = after_x + speed * 28 + (int16_t)(random16() % 90U);   /* always enough room to land */
 }
 
+uint16_t game_runs(void)
+{
+  return runs;
+}
+
 void game_start(void)
 {
+  runs++;
   seed += HAL_GetTick();
   py = vy = 0;
   speed = 4;
