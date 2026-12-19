@@ -26,6 +26,11 @@ uint32_t lcd_step(void);
 /* Animation steps drawn since boot: how much CPU time the display got (printed by the 's' command) */
 extern volatile uint32_t lcd_steps;
 
+/* Game frame statistics since the game started: average fps, fps of the slowest 1 % of the frames,
+ * longest frame interval, average and longest time one frame took to draw */
+void lcd_perf(uint32_t *fps, uint32_t *low1, uint32_t *worst_ms, uint32_t *work_avg_ms, uint32_t *work_max_ms);
+uint32_t lcd_perf_overlay_ms(void);   /* time the on-screen fps text takes to draw */
+
 /* 1 while the game is running (read by the input task) */
 uint8_t lcd_in_game(void);
 

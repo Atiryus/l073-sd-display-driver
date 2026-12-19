@@ -215,7 +215,88 @@ void lcd_start(void)
   show_page(0);
 }
 
-uint8_t lcd_in_game(void)
+/* Frame statistics of the game. Interval = time between the starts of two frames (what the player sees),
+ * work = time one game_frame() call took. Histogram of intervals in whole milliseconds. */
+#define PERF_BUCKETS 64U
+static uint16_t perf_hist[PERF_BUCKETS];
+static uint32_t perf_frames, perf_span, perf_last, perf_work_sum, perf_work_max, perf_shown;
+static uint16_t perf_worst;
+static uint32_t perf_overlay_ms;             /* what the fps text itself costs once a second: not counted as a game frame */
+static uint8_t  perf_skip;
+static uint32_t perf_fps_shown, perf_low_shown;
+#define PERF_X 8U
+#define PERF_Y 210U
+
+static void perf_reset(void)
+{
+  memset(perf_hist, 0, sizeof perf_hist);
+  perf_frames = perf_span = perf_last = perf_work_sum = perf_work_max = perf_worst = 0;
+  perf_skip = 0;
+  perf_fps_shown = perf_low_shown = 0xFFFFU;
+  st7789_text(PERF_X, PERF_Y, "FPS     1% LOW", COLOR_GREY, COLOR_BLACK, 2);
+  perf_shown = HAL_GetTick();
+}
+
+/* Frames per second of the slowest 1 % of the frames (the 99th percentile frame time). */
+static uint32_t perf_low1(void)
+{
+  uint32_t need = (perf_frames + 99U) / 100U, seen = 0;
+
+  if (!perf_frames) return 0;
+  for (uint32_t ms = PERF_BUCKETS; ms-- > 1U; ) {
+    seen += perf_hist[ms];
+    if (seen >= need) return 1000U / ms;
+  }
+  return 0;
+}
+
+uint32_t lcd_perf_overlay_ms(void)
+{
+  return perf_overlay_ms;
+}
+
+void lcd_perf(uint32_t *fps, uint32_t *low1, uint32_t *worst_ms, uint32_t *work_avg_ms, uint32_t *work_max_ms)
+{
+  *fps = perf_span ? (1000U * perf_frames + perf_span / 2U) / perf_span : 0;
+  *low1 = perf_low1();
+  *worst_ms = perf_worst;
+  *work_avg_ms = perf_frames ? (perf_work_sum + perf_frames / 2U) / perf_frames : 0;
+  *work_max_ms = perf_work_max;
+}
+
+static void perf_record(uint32_t start, uint32_t work)
+{
+  if (perf_last && !perf_skip) {
+    uint32_t dt = start - perf_last;
+    perf_hist[dt < PERF_BUCKETS ? dt : PERF_BUCKETS - 1U]++;
+    perf_span += dt;
+    perf_frames++;
+    if (dt > perf_worst) perf_worst = (uint16_t)dt;
+  }
+  perf_last = start;
+  perf_skip = 0;
+  perf_work_sum += work;
+  if (work > perf_work_max) perf_work_max = work;
+
+  if (HAL_GetTick() - perf_shown >= 1000U) {            /* once a second; only a number that changed is redrawn */
+    uint32_t fps, low, worst, wavg, wmax;
+    char text[4];
+    perf_shown = HAL_GetTick();
+    lcd_perf(&fps, &low, &worst, &wavg, &wmax);
+    if (fps != perf_fps_shown) {
+      snprintf(text, sizeof text, "%2lu", (unsigned long)fps);
+      st7789_text(PERF_X + 4U * 12U, PERF_Y, text, COLOR_GREEN, COLOR_BLACK, 2);
+      perf_fps_shown = fps;
+    }
+    if (low != perf_low_shown) {
+      snprintf(text, sizeof text, "%2lu", (unsigned long)low);
+      st7789_text(PERF_X + 15U * 12U, PERF_Y, text, COLOR_GREEN, COLOR_BLACK, 2);
+      perf_low_shown = low;
+    }
+    perf_overlay_ms = HAL_GetTick() - perf_shown;
+    perf_skip = 1;                                      /* the next interval contains the overlay: leave it out */
+  }
+}uint8_t lcd_in_game(void)
 {
   return in_game;
 }
@@ -235,7 +316,7 @@ void lcd_event(lcd_event_t event)
   case LCD_EV_GAME:                       /* long press: game on / off */
     in_game = !in_game;
     jump = 0;
-    if (in_game) { game_start(); frame_ms = HAL_GetTick(); } else show_page(page);
+    if (in_game) { game_start(); frame_ms = HAL_GetTick(); perf_reset(); } else show_page(page);
     break;
   }
 }
@@ -251,9 +332,11 @@ uint32_t lcd_step(void)
 {
   if (in_game) {
     if (HAL_GetTick() - frame_ms >= GAME_FRAME_MS) {
-      frame_ms = HAL_GetTick();
+      uint32_t t0 = HAL_GetTick();
+      frame_ms = t0;
       game_frame(jump);
       jump = 0;
+      perf_record(t0, HAL_GetTick() - t0);
     }
     return remaining(frame_ms, GAME_FRAME_MS);
   }

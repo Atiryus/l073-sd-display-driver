@@ -138,6 +138,12 @@ static void print_stats(void)
   }
   print("DAC output now: %u (2048 = silence), late refills: %lu\r\n", (unsigned)audio_dac_value(), (unsigned long)audio_underruns);
   print("Display steps drawn: %lu\r\n", (unsigned long)lcd_steps);
+  {
+    uint32_t fps, low, worst, wavg, wmax;
+    lcd_perf(&fps, &low, &worst, &wavg, &wmax);
+    print("Game: %lu fps, 1%% low %lu fps, worst frame %lu ms, draw time avg %lu / max %lu ms, fps text %lu ms\r\n",
+          (unsigned long)fps, (unsigned long)low, (unsigned long)worst, (unsigned long)wavg, (unsigned long)wmax, (unsigned long)lcd_perf_overlay_ms());
+  }
 }
 
 /* Serial commands: n next page, b SD benchmark, d write DEMO.BMP, l list files, s task statistics. */
@@ -150,6 +156,10 @@ static void serial_task(void *arg)
     xQueueReceive(key_queue, &key, portMAX_DELAY);
     if (key == 'n') {
       post(LCD_EV_NEXT);
+    } else if (key == 'g') {
+      post(LCD_EV_GAME);                      /* game on / off, same as a long press */
+    } else if (key == 'j') {
+      post(LCD_EV_PRESS);                     /* jump */
     } else if (key == 'b') {
       sd_bench_t result;
       rtos_sd_lock();

@@ -85,14 +85,33 @@ information and the `LOG.TXT` size. Single-character commands:
 | Key | Action |
 | --- | --- |
 | `n` | next display page (same as B1) |
+| `g` / `j` | game on / off (long press) and jump (click), for testing without the button |
 | `b` | run the SD speed test |
 | `l` | list the files in the card root |
 | `d` | write `DEMO.BMP`, a test picture |
-| `s` | free heap, the unused stack of each task and the DAC output value, late audio refills, display steps drawn |
+| `s` | free heap, the unused stack of each task and the DAC output value, late audio refills, display steps drawn, game frame statistics |
 | `p` | play the next `.WAV` file in the card root |
 | `x` | stop playing |
 | `+` / `-` | volume up / down by 2 points (starts at 4 %; with a TPA3110 board even 10 % is loud) |
 
+## Game frame rate
+
+While the game runs, the bottom of the screen shows the frames per second and the **1 % low** (the frame rate of the
+slowest 1 % of the frames, from the 99th percentile frame time). The `s` command adds the worst frame and how long one
+frame takes to draw. Frames are timed from start to start, in whole milliseconds, with a histogram of 64 buckets.
+The game is capped at one frame per 30 ms, so 33 fps is the ceiling.
+
+| Situation | fps | 1 % low | Notes |
+|---|---|---|---|
+| game alone | 33 | 32 | a frame takes 2-5 ms to draw, so there is a lot of headroom |
+| game during the SD benchmark | 31-33 | 15-24 | one hitch of about 180 ms when the benchmark starts |
+| game while a 48 kHz WAV plays | 18-23 | 15 | the audio task and its polled SD reads take about half of the CPU |
+
+- The crash screen draws three lines of text and takes about 180 ms, which shows up as the worst frame of a round.
+- The overlay only redraws a number when it changes (6 ms once a second); the first version redrew all the text and
+  cost 72 ms a frame. The interval after an overlay update is left out of the statistics.
+- Playing audio costs the game most because the DAC needs DMA channel 2, so the SD card falls back to polled
+  transfers while a file plays. Moving the SD card to another DMA channel is the way to give the CPU back.
 ## RTOS structure
 
 The main loop of the first version (`lcd_poll`: button, serial, animation and SD in one function) is split
