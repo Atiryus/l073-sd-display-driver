@@ -89,7 +89,7 @@ information and the `LOG.TXT` size. Single-character commands:
 | `s` | free heap, the unused stack of each task and the DAC output value |
 | `p` | play the next `.WAV` file in the card root |
 | `x` | stop playing |
-| `+` / `-` | volume up / down by 10 % (starts at 30 %) |
+| `+` / `-` | volume up / down by 2 points (starts at 4 %; with a TPA3110 board even 10 % is loud) |
 
 ## RTOS structure
 
@@ -119,10 +119,15 @@ into FreeRTOS tasks. `main()` still brings up the hardware and the boot screen, 
 TIM6 sets the sample rate (the file's own rate), DMA moves a 2 x 256 sample double buffer into the DAC and the
 `audio` task converts the next part of the file while the other half plays. Stereo is mixed to mono, 8 bit unsigned
 and 16 bit signed samples become 12 bit. Checked on the card's four files (48 kHz 8 bit stereo, 32 kHz 8 bit stereo,
-44.1 kHz 16 bit mono): the DAC output follows the samples. The sound itself has not been listened to yet.
+44.1 kHz 16 bit mono): the DAC output follows the samples, and it plays through an XH-A232 amplifier and a small
+speaker. There is a faint background crackle while it plays; the amplifier is a cheap board, the supply is an old PC
+power supply and the wiring is loose jumper wires, so this is expected. The buffer refill is never late (the `s`
+command counts late refills: 0 over 25 s at 48 kHz with the display animating).
 
 - The DAC request is only wired to DMA1 channel 2, which the SD driver uses for SPI1 receive. While a file plays the
   driver falls back to polled transfers (about 230 KB/s, the sound needs at most 96 KB/s) and returns to DMA afterwards.
+- The DAC is switched off when a file ends. A DAC that stays on drives PA4 and passes supply and display noise to the
+  amplifier as a constant crackle; with the DAC off the pin floats and the amplifier is silent.
 - The SD card is busy for a moment when a photo is drawn; the sound can drop out then.
 - Wiring for an amplifier: PA4 to a capacitor (1-10 uF, plus side to PA4) to the amplifier input, ground to ground.
   A class D board such as the XH-A232 (TPA3110, 8-26 V) needs its own supply, not the Nucleo's.
@@ -162,7 +167,7 @@ Open the project in STM32CubeIDE (written with 2.3.0), build the Debug configura
 
 - Only tested with an SDSC card (1 GB, FAT16). The SDHC/SDXC path is written but has not run on a real SDHC card.
 - exFAT (the usual format of cards above 32 GB) is not supported; use FAT32.
-- Reads at 16 MHz are marginal with jumper wires: the 1398 KB/s figure above was measured once, later runs on the same code failed (bad bytes), while 8 MHz (805 KB/s) is stable. Use 8 MHz.
+- Reads at 16 MHz depend on the jumper wires: they ran at 1213-1398 KB/s, then failed (bad bytes, on the same code) until a wire was reseated. 8 MHz (about 770-805 KB/s) never failed.
 - No card-detect pin handling, no long file names, blocks go by DMA, but the CPU waits for each transfer to finish.
 - The date of files is not set (no RTC time source).
 - FreeRTOS was added by hand: `l073-sd-logger.ioc` does not know about it. Regenerating code from CubeMX would

@@ -11,6 +11,9 @@
 
 extern TaskHandle_t audio_handle;
 
+/* Times the refill came too late and a buffer half was played again (heard as crackle) */
+extern volatile uint32_t audio_underruns;
+
 /* Creates the audio task. Call before the scheduler runs. */
 void audio_start(void);
 

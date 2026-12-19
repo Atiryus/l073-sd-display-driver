@@ -23,11 +23,12 @@ extern UART_HandleTypeDef huart2;
 #define NB_COMMAND     4U
 
 TaskHandle_t audio_handle;
+volatile uint32_t audio_underruns;
 
 static uint16_t dac_buf[2U * HALF_SAMPLES];
 static uint8_t  raw[512];
 static FIL      wav_file;                /* its own file object: the display uses USERFile */
-static uint8_t  volume = 30;
+static uint8_t  volume = 4;
 static volatile uint8_t request;         /* 1 = play, 2 = stop */
 static volatile uint8_t request_index;
 
@@ -100,8 +101,7 @@ static void hw_stop(void)
 {
   TIM6->CR1 = 0;
   DMA_CHANNEL->CCR = 0;
-  DAC->CR = DAC_CR_EN1;
-  DAC->DHR12R1 = MID;
+  DAC->CR = 0;               /* off: PA4 floats again. A driven output passes supply and display noise on to the amplifier */
 }
 
 uint16_t audio_dac_value(void)
@@ -273,6 +273,7 @@ static void audio_task(void *arg)
       continue;
     }
     if (!playing) continue;
+    if ((notified & (NB_HALF0 | NB_HALF1)) == (NB_HALF0 | NB_HALF1)) audio_underruns++;   /* a whole half was missed */
     for (uint8_t half = 0; half < 2U; half++) {
       if (notified & (half ? NB_HALF1 : NB_HALF0)) {
         if (fill(dac_buf + half * HALF_SAMPLES) == 0 && ++silent_halves >= 2U) {   /* the end has been played */

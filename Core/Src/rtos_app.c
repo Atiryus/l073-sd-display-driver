@@ -1,4 +1,4 @@
-﻿#include <stdarg.h>
+#include <stdarg.h>
 #include <stdio.h>
 #include <string.h>
 #include "main.h"
@@ -136,7 +136,7 @@ static void print_stats(void)
   for (uint8_t i = 0; i < sizeof tasks / sizeof tasks[0]; i++) {
     print("  %-8s stack never used: %u words\r\n", tasks[i].name, (unsigned)uxTaskGetStackHighWaterMark(*tasks[i].handle));
   }
-  print("DAC output now: %u (2048 = silence)\r\n", (unsigned)audio_dac_value());
+  print("DAC output now: %u (2048 = silence), late refills: %lu\r\n", (unsigned)audio_dac_value(), (unsigned long)audio_underruns);
 }
 
 /* Serial commands: n next page, b SD benchmark, d write DEMO.BMP, l list files, s task statistics. */
@@ -169,7 +169,7 @@ static void serial_task(void *arg)
     } else if (key == 'x') {
       audio_stop();
     } else if (key == '+' || key == '-') {
-      print("Volume %u %%\r\n", audio_volume_step(key == '+' ? 10 : -10));
+      print("Volume %u %%\r\n", audio_volume_step(key == '+' ? 2 : -2));
     }
   }
 }
