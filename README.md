@@ -4,6 +4,8 @@ An SD card driver written from scratch for the **STM32L073RZ** (NUCLEO-L073RZ), 
 card in SPI mode, with FatFs on top and a 240x240 ST7789 display. The card driver is the main part; the
 display shows its status and runs a few animations. Written in C on STM32 HAL, tested on hardware.
 
+![The test setup: Nucleo, SD card module, ST7789 display, XH-A232 amplifier with a speaker, PC power supply](docs/test-setup.jpg)
+
 ## What it does
 
 - **SD card over SPI**: identification (CMD0, CMD8, ACMD41, CMD58), capacity from the CSD register,
